@@ -103,7 +103,7 @@ label#trig,label#gtrig,.hbtn{display:grid;place-items:center;position:relative;c
       <div id="subs"><b>Tiro:</b><button data-m="shoot" data-s="range">Polígono</button><button data-m="shoot" data-s="timer">Contra reloj</button><button data-m="shoot" data-s="skeet">Platos</button><button data-m="shoot" data-s="long">Larga distancia</button><button data-m="shoot" data-s="duel">Duelo</button></div>
   </div></div>
   <div class="ov hide" id="end"><div class="endc"><h2 id="endt" style="margin:0 0 8px">Fin</h2><div class="num" id="ends">0</div><div id="endb" style="margin-top:6px"></div><div class="row"><button id="again">Otra vez</button><button class="ghost" id="tomenu">Menú</button></div></div></div>
-  <div class="hint" id="hint">Sin celu: el mouse también funciona (mover = apuntar, click = disparo)</div>
+  <div id="err" class="hide" style="position:fixed;left:8px;bottom:8px;max-width:60vw;background:#7a1f17;color:#fff;padding:6px 10px;border-radius:8px;font-size:13px;z-index:9"></div><div class="hint" id="hint">Sin celu: el mouse también funciona (mover = apuntar, click = disparo)</div>
 </div>
 <!-- CONTROL (celular) -->
 <div id="pad" class="hide">
@@ -153,13 +153,17 @@ if(isPhone){
     try{ if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission){ const r=await DeviceOrientationEvent.requestPermission(); if(r!=='granted'){st('Sin permiso de movimiento: activalo en Ajustes > Safari');return} } }catch(err){}
     try{ if(typeof DeviceMotionEvent!=='undefined'&&DeviceMotionEvent.requestPermission)await DeviceMotionEvent.requestPermission(); }catch(err){}
     window.addEventListener('deviceorientation',onOri); window.addEventListener('devicemotion',onMot);
-    st('Conectando…'); const peer=new Peer(peerOpts);
-    peer.on('open',()=>{ conn=peer.connect(P+code,{serialization:'json'});
-      conn.on('open',()=>{st('Conectado. Sostené el celu parado, pantalla hacia vos.');$('join').classList.add('hide');$('ctl').classList.remove('hide');try{screen.orientation.lock('portrait')}catch(x){}});
-      conn.on('data',d=>{ if(d.t==='hi'){ $('ptitle').textContent='Jugador '+d.n; $('ptitle').style.color=d.color; $('gtrig').style.background=d.color; $('trig').style.background=d.color; } if(d.t==='buzz'&&navigator.vibrate)navigator.vibrate(d.ms); if(d.t==='fx')feel(d.k); if(d.t==='wsug')setW(d.w); if(d.t==='st'){st(d.msg);hostState=d.state;gunMode(d.mode==='shoot'&&d.state!=='menu')} });
-      conn.on('close',()=>{st('Se cortó. Recargá la página.');}); });
-    peer.on('error',err=>st(err.type==='peer-unavailable'?'Código incorrecto o pantalla cerrada':'Error: '+err.type));
+    ccode=code; tries=0; if(peer&&!peer.destroyed){ dial(); return }
+    st('Conectando…'); peer=new Peer(peerOpts);
+    peer.on('open',dial); peer.on('disconnected',()=>{ try{peer.reconnect()}catch(x){} });
+    peer.on('error',err=>{ if(err.type==='peer-unavailable'){ tries++; if(tries<=12){ st('Buscando la pantalla… (intento '+tries+' de 12). Fijate que el tele tenga el juego abierto.'); setTimeout(dial,2500); } else st('No encuentro la pantalla. Recargá el juego en el tele, escaneá el código nuevo y probá otra vez.'); } else st('Error de conexión: '+err.type+'. Reintentá.'); });
   }
+  let peer=null, tries=0, ccode='';
+  const onData=d=>{ if(d.t==='hi'){ $('ptitle').textContent='Jugador '+d.n; $('ptitle').style.color=d.color; $('gtrig').style.background=d.color; $('trig').style.background=d.color; } if(d.t==='buzz'&&navigator.vibrate)navigator.vibrate(d.ms); if(d.t==='fx')feel(d.k); if(d.t==='wsug')setW(d.w); if(d.t==='st'){st(d.msg);hostState=d.state;gunMode(d.mode==='shoot'&&d.state!=='menu')} };
+  function dial(){ if(!peer||peer.disconnected)return setTimeout(dial,1500); const c=peer.connect(P+ccode,{serialization:'json'}); conn=c;
+    c.on('open',()=>{ tries=0; st('Conectado. Sostené el celu parado, pantalla hacia vos.'); $('join').classList.add('hide'); $('ctl').classList.remove('hide'); try{screen.orientation.lock('portrait')}catch(x){} if(typeof sendW==='function')sendW(); });
+    c.on('data',onData);
+    c.on('close',()=>{ if(c!==conn)return; st('Se cortó la conexión. Reconectando…'); setTimeout(dial,2500); }); }
   $('go').onclick=go;
   const trig=$('trig');
   trig.addEventListener('touchstart',()=>{trig.classList.add('on');send({t:'b',b:'trig'});ps('click');if(navigator.vibrate)navigator.vibrate(15)},{passive:true});
@@ -363,10 +367,11 @@ $('host').classList.remove('hide');
 const COL=[null,{hex:0xff6b4a,css:'#ff8a6e',name:'Jugador 1'},{hex:0x2ec4b6,css:'#4fe0d2',name:'Jugador 2'}];
 const MODES={saber:'Espada',shoot:'Tiro',fly:'Vuelo'};
 // --- conexión (hasta 2 celulares)
-const code=Array.from({length:5},()=>'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.random()*31|0]).join('');
-$('code').textContent=code; $('short').textContent=location.host+location.pathname.replace(/index\.html$/,'')+'?c';
-const url=location.origin+location.pathname+'?c='+code;
-try{const qr=qrcode(0,'M');qr.addData(url);qr.make();const n=qr.getModuleCount(),m=2,k=8,cv=document.createElement('canvas');cv.width=cv.height=(n+m*2)*k;const g=cv.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,cv.width,cv.height);g.fillStyle='#000';for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(qr.isDark(r,c))g.fillRect((c+m)*k,(r+m)*k,k,k);cv.style.cssText='width:100%;max-width:260px;height:auto;display:block;margin:0 auto;image-rendering:pixelated';$('qr').innerHTML='';$('qr').appendChild(cv);}catch(x){$('qr').textContent=url}
+const genCode=()=>Array.from({length:5},()=>'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.random()*31|0]).join('');
+let code=genCode(); try{ code=localStorage.getItem('pulso-code')||code; localStorage.setItem('pulso-code',code); }catch(x){}
+addEventListener('error',e=>{ const d=$('err'); if(d){ d.textContent='Error: '+(e.message||e)+' (mandame una foto de esto)'; d.classList.remove('hide'); } });
+function showCode(){ $('code').textContent=code; $('short').textContent=location.host+location.pathname.replace(/index\.html$/,'')+'?c'; const url=location.origin+location.pathname+'?c='+code; try{const qr=qrcode(0,'M');qr.addData(url);qr.make();const n=qr.getModuleCount(),m=2,k=8,cv=document.createElement('canvas');cv.width=cv.height=(n+m*2)*k;const g=cv.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,cv.width,cv.height);g.fillStyle='#000';for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(qr.isDark(r,c))g.fillRect((c+m)*k,(r+m)*k,k,k);cv.style.cssText='width:100%;max-width:260px;height:auto;display:block;margin:0 auto;image-rendering:pixelated';$('qr').innerHTML='';$('qr').appendChild(cv);}catch(x){$('qr').textContent=url} }
+showCode();
 const loadCal=n=>{try{return JSON.parse(localStorage.getItem('pulso-cal5-'+n)||'null')}catch(x){return null}};
 function mkPlayer(n,conn){ return {n,conn,col:COL[n],q:null,ref:new THREE.Quaternion(),cur:new THREE.Quaternion(),tq:new THREE.Quaternion(),
   w:'pistol',ws:null,rec:new THREE.Vector2(),blade:new THREE.Vector3(0,1,0),aim:new THREE.Vector3(0,0,-1),score:0,combo:0,streak:0,calNext:true,yaw0:0,pit0:0,H:loadCal(n),cal:[],calMsg:'',calDone:true,calStep:0,needFull:false,
@@ -376,13 +381,17 @@ const phones=()=>[slots[1],slots[2]].filter(Boolean);
 let inGame=[mouseP];
 const send=(p,o)=>{if(p&&p.conn&&p.conn.open)p.conn.send(o)};
 function lobbyStatus(){ $('hst').textContent=[1,2].map(i=>'J'+i+': '+(slots[i]?'conectado':'esperando')).join(' · '); $('hst').className='st'+(phones().length?' ok':''); $('hint').classList.toggle('hide',phones().length>0); }
+let idTries=0;
 function startPeer(){ const peer=new Peer(P+code,peerOpts);
+  peer.on('open',()=>{ idTries=0; lobbyStatus(); });
   peer.on('connection',c=>{ c.on('open',()=>{ const n=!slots[1]?1:!slots[2]?2:0;
       if(!n){ c.send({t:'st',msg:'Ya hay 2 jugadores conectados'}); setTimeout(()=>c.close(),600); return }
       const p=mkPlayer(n,c); slots[n]=p; c.send({t:'hi',n,color:COL[n].css}); lobbyStatus(); tellPhone(p); tone(660,.1,'triangle',.06);
       c.on('data',d=>onData(p,d)); c.on('close',()=>{ if(slots[n]===p){slots[n]=null;p.q=null;lobbyStatus()} }); }); });
-  peer.on('disconnected',()=>peer.reconnect());
-  peer.on('error',e=>{ if(e.type==='network'||e.type==='server-error')$('hst').textContent='Sin conexión al servidor, reintentando…'; });
+  peer.on('disconnected',()=>{ setTimeout(()=>{ try{ if(!peer.destroyed)peer.reconnect() }catch(x){} },1000); });
+  peer.on('error',e=>{
+    if(e.type==='unavailable-id'){ idTries++; try{peer.destroy()}catch(x){} if(idTries>3){ code=genCode(); try{localStorage.setItem('pulso-code',code)}catch(x){} showCode(); idTries=0; } setTimeout(startPeer,3000); $('hst').textContent='Abriendo la conexión…'; return; }
+    if(['network','server-error','socket-error','socket-closed'].includes(e.type)){ $('hst').textContent='Sin conexión al servidor, reintentando…'; if(peer.destroyed)setTimeout(startPeer,4000); } });
 }
 lobbyStatus(); try{startPeer()}catch(x){$('hst').textContent='No se pudo abrir la conexión'}
 
