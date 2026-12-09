@@ -94,7 +94,7 @@ label#trig,label#gtrig,.hbtn{display:grid;place-items:center;position:relative;c
       <p>Tu celular es el control. Movelo en el aire: es una espada, una pistola o el timón de un avión.</p>
       <ol class="steps"><li>Escaneá el código con la cámara del celu (misma red wifi es lo ideal). Pueden jugar dos: cada uno escanea con su celu.</li><li>Tocá <b>Conectar</b> y aceptá los sensores.</li><li>Sostené el celu parado, con la pantalla hacia vos, y elegí el juego desde el celu.</li></ol>
     </div>
-    <div class="qrcard"><div id="qr">Generando código…</div><div class="code" id="code">·····</div><div class="st" id="hst">Esperando celular…</div><div style="font-size:13px;margin-top:6px">O entrá desde el celu a <b id="short"></b> y poné el código</div></div>
+    <div class="qrcard"><div id="qr">Generando código…</div><div class="code" id="code">·····</div><div class="st" id="hst">Esperando celular…</div><div id="net" style="font-size:13px;font-weight:600;color:#b7791f">● Conectando al servidor…</div><div style="font-size:13px;margin-top:6px">O entrá desde el celu a <b id="short"></b> y poné el código</div></div>
     <div class="modes">
       <button class="mode" data-m="saber"><b>Espada</b><span>Cortá los bloques que vienen hacia vos. Esquivá las bombas.</span></button>
       <button class="mode" data-m="shoot"><b>Tiro</b><span>Polígono: agarrá el celu como un arma. Elegí pistola, revólver, escopeta, rifle o fusil en el celu.</span></button>
@@ -152,11 +152,11 @@ if(isPhone){
     const code=$('jcode').value.trim().toUpperCase(); if(code.length<4){st('Escribí el código de la pantalla');return}
     try{ if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission){ const r=await DeviceOrientationEvent.requestPermission(); if(r!=='granted'){st('Sin permiso de movimiento: activalo en Ajustes > Safari');return} } }catch(err){}
     try{ if(typeof DeviceMotionEvent!=='undefined'&&DeviceMotionEvent.requestPermission)await DeviceMotionEvent.requestPermission(); }catch(err){}
-    window.addEventListener('deviceorientation',onOri); window.addEventListener('devicemotion',onMot);
-    ccode=code; tries=0; if(peer&&!peer.destroyed){ dial(); return }
+    if(!go.on){ go.on=1; window.addEventListener('deviceorientation',onOri); window.addEventListener('devicemotion',onMot); }
+    if(ccode!==code)tries=0; ccode=code; if(peer&&!peer.destroyed){ dial(); return }
     st('Conectando…'); peer=new Peer(peerOpts);
     peer.on('open',dial); peer.on('disconnected',()=>{ try{peer.reconnect()}catch(x){} });
-    peer.on('error',err=>{ if(err.type==='peer-unavailable'){ tries++; if(tries<=12){ st('Buscando la pantalla… (intento '+tries+' de 12). Fijate que el tele tenga el juego abierto.'); setTimeout(dial,2500); } else st('No encuentro la pantalla. Recargá el juego en el tele, escaneá el código nuevo y probá otra vez.'); } else st('Error de conexión: '+err.type+'. Reintentá.'); });
+    peer.on('error',err=>{ if(err.type==='peer-unavailable'){ tries++; st('Buscando la pantalla… (intento '+tries+'). Fijate que en el tele diga «Listo: ya podés conectar el celu».'); if(tries%5===0){ try{peer.destroy()}catch(x){} peer=null; setTimeout(go,1500); } else setTimeout(dial,2500); } else st('Error de conexión: '+err.type+'. Reintentá.'); });
   }
   let peer=null, tries=0, ccode='';
   const onData=d=>{ if(d.t==='hi'){ $('ptitle').textContent='Jugador '+d.n; $('ptitle').style.color=d.color; $('gtrig').style.background=d.color; $('trig').style.background=d.color; } if(d.t==='buzz'&&navigator.vibrate)navigator.vibrate(d.ms); if(d.t==='fx')feel(d.k); if(d.t==='wsug')setW(d.w); if(d.t==='st'){st(d.msg);hostState=d.state;gunMode(d.mode==='shoot'&&d.state!=='menu')} };
@@ -381,19 +381,24 @@ const phones=()=>[slots[1],slots[2]].filter(Boolean);
 let inGame=[mouseP];
 const send=(p,o)=>{if(p&&p.conn&&p.conn.open)p.conn.send(o)};
 function lobbyStatus(){ $('hst').textContent=[1,2].map(i=>'J'+i+': '+(slots[i]?'conectado':'esperando')).join(' · '); $('hst').className='st'+(phones().length?' ok':''); $('hint').classList.toggle('hide',phones().length>0); }
-let idTries=0;
-function startPeer(){ const peer=new Peer(P+code,peerOpts);
-  peer.on('open',()=>{ idTries=0; lobbyStatus(); });
+let idTries=0, hostPeer=null, lastStart=0;
+const setNet=(t,c)=>{ const n=$('net'); n.textContent=t; n.style.color=c; };
+function startPeer(){ lastStart=Date.now(); try{ if(hostPeer&&!hostPeer.destroyed)hostPeer.destroy() }catch(x){} setNet('● Conectando al servidor…','#b7791f');
+  const peer=new Peer(P+code,peerOpts); hostPeer=peer;
+  peer.on('open',()=>{ idTries=0; lobbyStatus(); setNet('● Listo: ya podés conectar el celu','#11806a'); });
   peer.on('connection',c=>{ c.on('open',()=>{ const n=!slots[1]?1:!slots[2]?2:0;
       if(!n){ c.send({t:'st',msg:'Ya hay 2 jugadores conectados'}); setTimeout(()=>c.close(),600); return }
       const p=mkPlayer(n,c); slots[n]=p; c.send({t:'hi',n,color:COL[n].css}); lobbyStatus(); tellPhone(p); tone(660,.1,'triangle',.06);
       c.on('data',d=>onData(p,d)); c.on('close',()=>{ if(slots[n]===p){slots[n]=null;p.q=null;lobbyStatus()} }); }); });
   peer.on('disconnected',()=>{ setTimeout(()=>{ try{ if(!peer.destroyed)peer.reconnect() }catch(x){} },1000); });
   peer.on('error',e=>{
+    if(peer!==hostPeer)return; setNet('● Problema de conexión ('+e.type+'), reintentando…','#c0392b');
     if(e.type==='unavailable-id'){ idTries++; try{peer.destroy()}catch(x){} if(idTries>3){ code=genCode(); try{localStorage.setItem('pulso-code',code)}catch(x){} showCode(); idTries=0; } setTimeout(startPeer,3000); $('hst').textContent='Abriendo la conexión…'; return; }
     if(['network','server-error','socket-error','socket-closed'].includes(e.type)){ $('hst').textContent='Sin conexión al servidor, reintentando…'; if(peer.destroyed)setTimeout(startPeer,4000); } });
 }
-lobbyStatus(); try{startPeer()}catch(x){$('hst').textContent='No se pudo abrir la conexión'}
+lobbyStatus(); try{startPeer()}catch(x){setNet('● No se pudo abrir la conexión: '+x.message,'#c0392b')}
+// vigilante: si el tele perdió el servidor de conexión, la reabre con el mismo código
+setInterval(()=>{ const p=hostPeer; if(Date.now()-lastStart<9000)return; if(!p||p.destroyed||p.disconnected||!p.open){ setNet('● Reconectando al servidor…','#b7791f'); try{startPeer()}catch(x){} } },4000);
 
 // --- entrada
 const mouse={x:0,y:0};
