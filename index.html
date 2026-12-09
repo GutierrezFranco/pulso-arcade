@@ -97,9 +97,10 @@ button:focus-visible{outline:3px solid var(--ice);outline-offset:3px}
     <div class="prow"><button data-m="saber">Espada</button><button data-m="shoot">Tiro</button><button data-m="fly">Vuelo</button></div>
     <button id="trig">Disparo</button>
     <div class="prow" style="grid-template-columns:2fr 1fr"><button id="cal">Centrar</button><button id="pmenu">Menú</button></div>
+    <button class="htest" style="padding:10px;font-size:13px;background:transparent;color:var(--ice);border:2px solid rgba(233,247,245,.3);border-radius:14px">Probar vibración y sonido</button>
   </div>
 </div>
-<label id="hlab" style="position:absolute;left:-9999px"><input type="checkbox" switch id="hsw"></label><div id="gun" class="hide"><button id="gtrig">Gatillo</button><div class="gside"><button id="gcen">Centrar</button><button id="gcal" style="flex:.7;font-size:12px;background:transparent;color:var(--ice);border:2px solid rgba(233,247,245,.3)">Recalibrar</button><div class="tip" id="ammo">8 balas · apuntá fuera del tele para recargar</div><button id="ghand">Zurdo</button><button id="gmenu" style="background:transparent;color:var(--ice);border:2px solid rgba(233,247,245,.3)">Menú</button></div></div>
+<div id="gun" class="hide"><button id="gtrig">Gatillo</button><div class="gside"><button id="gcen">Centrar</button><button id="gcal" style="flex:.7;font-size:12px;background:transparent;color:var(--ice);border:2px solid rgba(233,247,245,.3)">Recalibrar</button><div class="tip" id="ammo">8 balas · apuntá fuera del tele para recargar</div><button class="htest" style="font-size:12px;background:transparent;color:var(--ice);border:2px solid rgba(233,247,245,.3)">Probar vibración</button><button id="ghand">Zurdo</button><button id="gmenu" style="background:transparent;color:var(--ice);border:2px solid rgba(233,247,245,.3)">Menú</button></div></div>
 <script src="lib/peerjs.min.js"></script>
 <script src="lib/three.min.js"></script>
 <script src="lib/qrcode.js"></script>
@@ -121,7 +122,8 @@ if(isPhone){
     send({t:'o',q:[+q.x.toFixed(4),+q.y.toFixed(4),+q.z.toFixed(4),+q.w.toFixed(4)]}); }
   // sensaciones en la mano: tick háptico (truco de Safari iOS 18+), sonido en el celu y vibración en Android
   let pac=null; const pa=()=>{try{pac=pac||new AudioContext();pac.resume();if(navigator.audioSession)navigator.audioSession.type='playback'}catch(x){}};
-  const haptic=()=>{try{$('hlab').click()}catch(x){}};
+  const haptic=()=>{try{const l=document.createElement('label');l.setAttribute('aria-hidden','true');l.style.display='none';const i=document.createElement('input');i.type='checkbox';i.setAttribute('switch','');l.appendChild(i);document.head.appendChild(l);l.click();document.head.removeChild(l)}catch(x){}};
+  document.addEventListener('touchend',pa,{passive:true}); document.addEventListener('click',pa);
   function ps(kind){ if(!pac)return; const t=pac.currentTime, o=pac.createOscillator(), g=pac.createGain(); o.connect(g).connect(pac.destination);
     const P={click:[2200,900,.035,.25,'square'],thud:[140,45,.12,.8,'sine'],empty:[900,700,.03,.2,'square'],rel:[600,300,.06,.35,'square'],bomb:[70,30,.35,.9,'sawtooth']}[kind]; if(!P)return;
     o.type=P[4]; o.frequency.setValueAtTime(P[0],t); o.frequency.exponentialRampToValueAtTime(P[1],t+P[2]); g.gain.setValueAtTime(P[3],t); g.gain.exponentialRampToValueAtTime(.001,t+P[2]); o.start(t); o.stop(t+P[2]+.01);
@@ -141,8 +143,8 @@ if(isPhone){
   }
   $('go').onclick=go;
   const trig=$('trig');
-  trig.addEventListener('touchstart',ev=>{ev.preventDefault();trig.classList.add('on');send({t:'b',b:'trig'});if(navigator.vibrate)navigator.vibrate(15)},{passive:false});
-  trig.addEventListener('touchend',()=>trig.classList.remove('on'));
+  trig.addEventListener('touchstart',ev=>{ev.preventDefault();trig.classList.add('on');send({t:'b',b:'trig'});haptic();ps('click');if(navigator.vibrate)navigator.vibrate(15)},{passive:false});
+  trig.addEventListener('touchend',()=>{trig.classList.remove('on');pa();haptic()});
   trig.addEventListener('mousedown',()=>send({t:'b',b:'trig'}));
   $('cal').onclick=()=>{send({t:'b',b:'cal'});if(navigator.vibrate)navigator.vibrate(40)};
   $('pmenu').onclick=()=>send({t:'b',b:'menu'});
@@ -153,9 +155,9 @@ if(isPhone){
   $('ghand').onclick=()=>{zurdo=!zurdo;setHand();try{localStorage.setItem('pulso-mano',zurdo?'z':'d')}catch(x){}};
   function gunMode(on){ gun.classList.toggle('hide',!on); $('pad').classList.toggle('hide',on); }
   gt.addEventListener('touchstart',ev=>{ev.preventDefault();gt.classList.add('on');send({t:'b',b:'trig'});haptic();ps('click');if(navigator.vibrate)navigator.vibrate(VIB.shot)},{passive:false});
-  gt.addEventListener('touchend',()=>{gt.classList.remove('on');haptic()});
+  gt.addEventListener('touchend',()=>{gt.classList.remove('on');pa();haptic()});
   gt.addEventListener('mousedown',()=>send({t:'b',b:'trig'}));
-  $('gcal').onclick=()=>send({t:'b',b:'cal'}); $('gcen').onclick=()=>{send({t:'b',b:'center'});haptic()}; $('gmenu').onclick=()=>send({t:'b',b:'menu'});
+  $('gcal').onclick=()=>send({t:'b',b:'cal'}); $('gcen').onclick=()=>{send({t:'b',b:'center'});haptic()}; document.querySelectorAll('.htest').forEach(b=>b.onclick=()=>{pa();haptic();ps('thud');setTimeout(haptic,140);if(navigator.vibrate)navigator.vibrate(VIB.hit)}); $('gmenu').onclick=()=>send({t:'b',b:'menu'});
   document.querySelectorAll('#ctl [data-m]').forEach(b=>b.onclick=()=>send({t:'b',b:'mode',m:b.dataset.m}));
 }
 
