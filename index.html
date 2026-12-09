@@ -119,12 +119,12 @@ label#trig,label#gtrig,.hbtn{display:grid;place-items:center;position:relative;c
   </div>
 </div>
 <div id="gun" class="hide"><label id="gtrig"><span>GATILLO</span><input type="checkbox" switch class="hsw" tabindex="-1" aria-hidden="true"></label><div id="gmain"><div id="gbar"><button data-w="pistol">Pistola</button><button data-w="revolver">Revólver</button><button data-w="shotgun">Escopeta</button><button data-w="rifle">Rifle</button><button data-w="carbine">Fusil</button></div><div id="gtop"><b id="gcount">15 + 1</b><span id="ghint"></span></div><canvas id="gcv"></canvas><div id="gbtns"><button id="gcen">Centrar</button><button id="gcal">Recalibrar</button><label class="htest hbtn">Vibrar<input type="checkbox" switch class="hsw" tabindex="-1" aria-hidden="true"></label><button id="ghand">Zurdo</button><button id="gmenu">Menú</button></div></div></div>
-<script src="lib/peerjs.min.js"></script>
+<script src="lib/link.js"></script>
 <script src="lib/three.min.js"></script>
 <script src="lib/qrcode.js"></script>
 <script>
 {
-const $=id=>document.getElementById(id), P='pulso-arcade-';
+const $=id=>document.getElementById(id), PFX='pulso-arcade-';
 const params=new URLSearchParams(location.search), joinCode=params.get('c');
 const isPhone=joinCode!==null;
 const peerOpts={debug:0,config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:global.stun.twilio.com:3478'}]}};
@@ -150,7 +150,7 @@ if(isPhone){
   function feel(kind){ if(kind==='miss')return; haptic(); if(kind==='bull'||kind==='steel')setTimeout(haptic,90); ps(kind==='shot'?'click':kind==='hit'||kind==='bull'?'thud':kind); if(kind==='bull')ps('thud'); if(navigator.vibrate&&VIB[kind])navigator.vibrate(VIB[kind]); }
   async function go(){ pa();
     const code=$('jcode').value.trim().toUpperCase(); if(code.length<4){st('Escribí el código de la pantalla');return}
-    try{ if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission){ const r=await DeviceOrientationEvent.requestPermission(); if(r!=='granted'){st('Sin permiso de movimiento: activalo en Ajustes > Safari');return} } }catch(err){}
+    try{ if(typeof DeviceOrientationEvent!=='undefined'&&DeviceOrientationEvent.requestPermission){ const r=await DeviceOrientationEvent.requestPermission(); if(r!=='granted')go.noperm=1; } }catch(err){}
     try{ if(typeof DeviceMotionEvent!=='undefined'&&DeviceMotionEvent.requestPermission)await DeviceMotionEvent.requestPermission(); }catch(err){}
     if(!go.on){ go.on=1; window.addEventListener('deviceorientation',onOri); window.addEventListener('devicemotion',onMot); }
     if(ccode!==code)tries=0; ccode=code; if(peer&&!peer.destroyed){ dial(); return }
@@ -160,8 +160,8 @@ if(isPhone){
   }
   let peer=null, tries=0, ccode='';
   const onData=d=>{ if(d.t==='hi'){ $('ptitle').textContent='Jugador '+d.n; $('ptitle').style.color=d.color; $('gtrig').style.background=d.color; $('trig').style.background=d.color; } if(d.t==='buzz'&&navigator.vibrate)navigator.vibrate(d.ms); if(d.t==='fx')feel(d.k); if(d.t==='wsug')setW(d.w); if(d.t==='st'){st(d.msg);hostState=d.state;gunMode(d.mode==='shoot'&&d.state!=='menu')} };
-  function dial(){ if(!peer||peer.disconnected)return setTimeout(dial,1500); const c=peer.connect(P+ccode,{serialization:'json'}); conn=c;
-    c.on('open',()=>{ tries=0; st('Conectado. Sostené el celu parado, pantalla hacia vos.'); $('join').classList.add('hide'); $('ctl').classList.remove('hide'); try{screen.orientation.lock('portrait')}catch(x){} if(typeof sendW==='function')sendW(); });
+  function dial(){ if(!peer||peer.disconnected)return setTimeout(dial,1500); const c=peer.connect(PFX+ccode,{serialization:'json'}); conn=c;
+    c.on('open',()=>{ tries=0; st(go.noperm?'Conectado, pero sin permiso de movimiento: cerrá la pestaña, abrí el link de nuevo y tocá «Permitir».':'Conectado. Sostené el celu parado, pantalla hacia vos.'); $('join').classList.add('hide'); $('ctl').classList.remove('hide'); try{screen.orientation.lock('portrait')}catch(x){} if(typeof sendW==='function')sendW(); });
     c.on('data',onData);
     c.on('close',()=>{ if(c!==conn)return; st('Se cortó la conexión. Reconectando…'); setTimeout(dial,2500); }); }
   $('go').onclick=go;
@@ -380,11 +380,11 @@ const slots=[null,null,null], mouseP=mkPlayer(1,null); mouseP.mouse=true;
 const phones=()=>[slots[1],slots[2]].filter(Boolean);
 let inGame=[mouseP];
 const send=(p,o)=>{if(p&&p.conn&&p.conn.open)p.conn.send(o)};
-function lobbyStatus(){ $('hst').textContent=[1,2].map(i=>'J'+i+': '+(slots[i]?'conectado':'esperando')).join(' · '); $('hst').className='st'+(phones().length?' ok':''); $('hint').classList.toggle('hide',phones().length>0); }
+function lobbyStatus(){ $('hst').textContent=[1,2].map(i=>'J'+i+': '+(slots[i]?(slots[i].conn&&slots[i].conn.direct?'conectado ⚡':'conectado'):'esperando')).join(' · '); $('hst').className='st'+(phones().length?' ok':''); $('hint').classList.toggle('hide',phones().length>0); }
 let idTries=0, hostPeer=null, lastStart=0;
 const setNet=(t,c)=>{ const n=$('net'); n.textContent=t; n.style.color=c; };
 function startPeer(){ lastStart=Date.now(); try{ if(hostPeer&&!hostPeer.destroyed)hostPeer.destroy() }catch(x){} setNet('● Conectando al servidor…','#b7791f');
-  const peer=new Peer(P+code,peerOpts); hostPeer=peer;
+  const peer=new Peer(PFX+code,peerOpts); hostPeer=peer;
   peer.on('open',()=>{ idTries=0; lobbyStatus(); setNet('● Listo: ya podés conectar el celu','#11806a'); });
   peer.on('connection',c=>{ c.on('open',()=>{ const n=!slots[1]?1:!slots[2]?2:0;
       if(!n){ c.send({t:'st',msg:'Ya hay 2 jugadores conectados'}); setTimeout(()=>c.close(),600); return }
@@ -396,7 +396,7 @@ function startPeer(){ lastStart=Date.now(); try{ if(hostPeer&&!hostPeer.destroye
     if(e.type==='unavailable-id'){ idTries++; try{peer.destroy()}catch(x){} if(idTries>3){ code=genCode(); try{localStorage.setItem('pulso-code',code)}catch(x){} showCode(); idTries=0; } setTimeout(startPeer,3000); $('hst').textContent='Abriendo la conexión…'; return; }
     if(['network','server-error','socket-error','socket-closed'].includes(e.type)){ $('hst').textContent='Sin conexión al servidor, reintentando…'; if(peer.destroyed)setTimeout(startPeer,4000); } });
 }
-lobbyStatus(); try{startPeer()}catch(x){setNet('● No se pudo abrir la conexión: '+x.message,'#c0392b')}
+setInterval(lobbyStatus,2000); lobbyStatus(); try{startPeer()}catch(x){setNet('● No se pudo abrir la conexión: '+x.message,'#c0392b')}
 // vigilante: si el tele perdió el servidor de conexión, la reabre con el mismo código
 setInterval(()=>{ const p=hostPeer; if(Date.now()-lastStart<9000)return; if(!p||p.destroyed||p.disconnected||!p.open){ setNet('● Reconectando al servidor…','#b7791f'); try{startPeer()}catch(x){} } },4000);
 
